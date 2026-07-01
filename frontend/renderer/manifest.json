@@ -1,0 +1,22 @@
+{
+  "name": "IELTS 口语陪练",
+  "short_name": "口语陪练",
+  "description": "AI 雅思口语陪练，支持四级到雅思6.5四个难度",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1a1a2e",
+  "theme_color": "#1a1a2e",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

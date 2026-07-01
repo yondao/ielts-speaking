@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#1a1a2e">
+  <link rel="manifest" href="/manifest.json">
+  <title>IELTS 口语陪练</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <h1>IELTS 口语陪练</h1>
+      <span class="status" id="status">● 未连接</span>
+    </header>
+
+    <div class="level-selector" id="levelSelector">
+      <span class="section-label">难度</span>
+      <button class="level-btn" data-level="1">L1</button>
+      <button class="level-btn active" data-level="2">L2</button>
+      <button class="level-btn" data-level="3">L3</button>
+      <button class="level-btn" data-level="4">L4</button>
+    </div>
+
+    <div class="mode-selector" id="modeSelector">
+      <span class="section-label">模式</span>
+      <button class="mode-btn active" data-mode="free_talk">自由对话</button>
+      <button class="mode-btn" data-mode="part1">Part1</button>
+      <button class="mode-btn" data-mode="part2">Part2</button>
+      <button class="mode-btn" data-mode="part3">Part3</button>
+    </div>
+
+    <div class="toggle-row">
+      <span class="section-label">方式</span>
+      <button class="toggle-btn active" id="btnContinuous">连续</button>
+      <button class="toggle-btn" id="btnPushTalk">按住</button>
+    </div>
+
+    <div class="chat-area" id="chatArea">
+      <div class="message system">
+        <div class="bubble">
+          选择难度和模式，点击 <strong>开始对话</strong> 启动。<br>
+          <small>连续对话：自动检测语音，说完自动发送</small>
+        </div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="control-row">
+        <button class="btn btn-primary" id="btnStart">开始对话</button>
+        <button class="btn btn-danger hidden" id="btnEnd">结束</button>
+      </div>
+
+      <div class="control-row hidden" id="recordingControls">
+        <button class="btn-record" id="btnRecord">
+          <span class="mic-icon">🎤</span>
+          <span id="recordLabel">准备聆听</span>
+        </button>
+      </div>
+
+      <div class="status-bar">
+        <span id="listeningStatus"></span>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
