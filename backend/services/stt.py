@@ -3,7 +3,7 @@
 import os
 import tempfile
 
-os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
+os.environ.setdefault("HF_ENDPOINT", "https://huggingface.co")
 
 
 class SpeechToText:
@@ -27,7 +27,7 @@ class SpeechToText:
             return None
         if self._model is None:
             from faster_whisper import WhisperModel
-            self._model = WhisperModel("base", device="cpu", compute_type="int8")
+            self._model = WhisperModel("tiny", device="cpu", compute_type="int8")
         return self._model
 
     def transcribe_bytes(self, audio_bytes: bytes) -> str:

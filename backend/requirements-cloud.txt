@@ -4,4 +4,4 @@ openai>=1.57.0
 edge-tts==6.1.14
 python-dotenv==1.0.1
 python-multipart==0.0.12
-# faster-whisper removed — browser STT handles speech recognition
+faster-whisper>=1.0.0
