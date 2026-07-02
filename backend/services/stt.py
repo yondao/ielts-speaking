@@ -37,7 +37,7 @@ class SpeechToText:
         try:
             tmp.write(audio_bytes)
             tmp.close()
-            segments, _ = self.model.transcribe(tmp.name, beam_size=5)
+            segments, _ = self.model.transcribe(tmp.name, beam_size=10)
             text = " ".join(seg.text for seg in segments)
             return text.strip()
         finally:

@@ -1,17 +1,15 @@
 const BACKEND = "";  // relative URLs
 
 // ── State ────────────────────────────────────────────────────────
-let currentMode = "free_talk";
+let currentMode = "part1";
 let currentLevel = 2;
-let continuousMode = true;
 let sessionId = null;
 let isActive = false;
 let audioElement = null;
 
 // Browser speech recognition (primary STT)
 let recognition = null;
-let useBrowserSTT = false;   // set after first detection
-let interimText = "";
+let useBrowserSTT = false;
 
 // Server-side STT fallback (MediaRecorder + VAD)
 let mediaRecorder = null;
@@ -23,9 +21,9 @@ let animationId = null;
 let silenceStart = null;
 let hasSpeech = false;
 let isRecording = false;
-const SILENCE_THRESHOLD = 0.02;
-const SILENCE_DURATION = 1500;
-const MAX_RECORDING = 15000;
+const SILENCE_THRESHOLD = 0.012;
+const SILENCE_DURATION = 1000;
+const MAX_RECORDING = 20000;
 
 // ── DOM refs ─────────────────────────────────────────────────────
 const $ = (sel) => document.querySelector(sel);
@@ -39,8 +37,6 @@ const recordLabel = $("#recordLabel");
 const recordingControls = $("#recordingControls");
 const listeningStatus = $("#listeningStatus");
 const statusEl = $("#status");
-const btnContinuous = $("#btnContinuous");
-const btnPushTalk = $("#btnPushTalk");
 
 // ── Helpers ──────────────────────────────────────────────────────
 function genSessionId() {
@@ -83,7 +79,7 @@ function addSystemMsg(text) {
 
 function setStatus(text, cls) {
   listeningStatus.textContent = text;
-  listeningStatus.className = cls;
+  listeningStatus.className = cls || "";
 }
 
 async function checkHealth() {
@@ -119,23 +115,8 @@ $$(".mode-btn").forEach((btn) => {
   });
 });
 
-// ── Continuous / Push-to-talk toggle ──────────────────────────────
-btnContinuous.addEventListener("click", () => {
-  continuousMode = true;
-  btnContinuous.classList.add("active");
-  btnPushTalk.classList.remove("active");
-  recordLabel.textContent = "准备聆听";
-});
-
-btnPushTalk.addEventListener("click", () => {
-  continuousMode = false;
-  btnPushTalk.classList.add("active");
-  btnContinuous.classList.remove("active");
-  recordLabel.textContent = "按住说话";
-});
-
 // ===================================================================
-//  BROWSER SPEECH RECOGNITION (primary — fast, free, no server load)
+//  BROWSER SPEECH RECOGNITION (primary)
 // ===================================================================
 
 function initBrowserSTT() {
@@ -147,31 +128,7 @@ function initBrowserSTT() {
   recognition.lang = "en-US";
   recognition.interimResults = true;
   recognition.maxAlternatives = 1;
-
-  recognition.onresult = (event) => {
-    let finalChunk = "";
-    interimText = "";
-    for (let i = event.resultIndex; i < event.results.length; i++) {
-      const r = event.results[i];
-      if (r.isFinal) finalChunk += r[0].transcript;
-      else interimText += r[0].transcript;
-    }
-    if (finalChunk) {
-      setStatus("✓ " + finalChunk, "listening");
-    } else {
-      setStatus("... " + interimText, "listening");
-    }
-  };
-
-  recognition.onerror = (event) => {
-    console.warn("Browser STT error:", event.error);
-    if (event.error === "not-allowed") {
-      useBrowserSTT = false;
-      addSystemMsg("麦克风权限未授权，切换到服务端语音识别。");
-    }
-    // Will fall back to server STT in the onend handler
-  };
-
+  recognition.continuous = true;
   return true;
 }
 
@@ -181,16 +138,12 @@ function startBrowserListening() {
   let finalText = "";
 
   recognition.onresult = (event) => {
-    let finalChunk = "";
-    interimText = "";
     for (let i = event.resultIndex; i < event.results.length; i++) {
       const r = event.results[i];
-      if (r.isFinal) finalChunk += r[0].transcript;
-      else interimText += r[0].transcript;
+      if (r.isFinal) finalText += " " + r[0].transcript;
     }
-    if (finalChunk) finalText += " " + finalChunk;
-    const display = finalText + (interimText ? " " + interimText : "");
-    setStatus(display.trim() || "● 正在聆听...", "listening");
+    const display = finalText.trim();
+    setStatus(display || "● 正在聆听...", "listening");
   };
 
   recognition.onend = () => {
@@ -200,8 +153,8 @@ function startBrowserListening() {
     if (text) {
       processText(text);
     } else {
-      setStatus("(未检测到语音)", "");
-      if (continuousMode && isActive) setTimeout(() => startSTT(), 300);
+      setStatus("(未检测到语音，请重试)", "");
+      recordLabel.textContent = "按住说话";
     }
   };
 
@@ -210,13 +163,12 @@ function startBrowserListening() {
     isRecording = false;
     if (event.error === "aborted") return;
     if (event.error === "no-speech") {
-      if (continuousMode && isActive) setTimeout(() => startSTT(), 300);
+      setStatus("(未检测到语音，请重试)", "");
+      recordLabel.textContent = "按住说话";
       return;
     }
-    // Fall back to server STT
     useBrowserSTT = false;
-    addSystemMsg("浏览器语音不可用，切换为服务端识别。");
-    if (continuousMode && isActive) setTimeout(() => startSTT(), 300);
+    addSystemMsg("浏览器语音不可用，切换服务端识别。");
   };
 
   try {
@@ -241,7 +193,7 @@ function stopBrowserListening() {
 }
 
 // ===================================================================
-//  SERVER-SIDE STT FALLBACK (MediaRecorder + VAD + backend whisper)
+//  SERVER-SIDE STT FALLBACK (MediaRecorder + VAD)
 // ===================================================================
 
 const MIME_TYPES = [
@@ -252,11 +204,18 @@ const MIME_TYPES = [
 async function initServerAudio() {
   if (audioStream) return;
 
-  audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  try {
+    audioStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    });
+  } catch (e) {
+    throw new Error("麦克风权限未授权，请在浏览器设置中允许麦克风访问后刷新页面。");
+  }
 
   audioContext = new AudioContext();
   analyser = audioContext.createAnalyser();
   analyser.fftSize = 256;
+  analyser.smoothingTimeConstant = 0.3;
   audioContext.createMediaStreamSource(audioStream).connect(analyser);
 
   let chosenMime = "";
@@ -273,6 +232,11 @@ async function initServerAudio() {
   mediaRecorder.onstop = async () => {
     cancelAnimationFrame(animationId);
     const mime = mediaRecorder.mimeType || "audio/webm";
+    if (audioChunks.length === 0) {
+      setStatus("(未检测到语音，请重试)", "");
+      recordLabel.textContent = "按住说话";
+      return;
+    }
     const blob = new Blob(audioChunks, { type: mime });
     audioChunks = [];
     await processServerRecording(blob);
@@ -286,7 +250,7 @@ function startServerListening() {
   silenceStart = null;
   const t0 = Date.now();
 
-  mediaRecorder.start(250);
+  mediaRecorder.start(200);
   isRecording = true;
   btnRecord.classList.add("recording");
   recordLabel.textContent = "说话中...";
@@ -312,8 +276,8 @@ function startServerListening() {
     }
     if (elapsed >= MAX_RECORDING && !hasSpeech) {
       stopServerRecording();
-      setStatus("(未检测到语音)", "");
-      if (continuousMode && isActive) setTimeout(() => startSTT(), 500);
+      setStatus("(未检测到语音，请重试)", "");
+      recordLabel.textContent = "按住说话";
       return;
     }
     animationId = requestAnimationFrame(vadLoop);
@@ -336,29 +300,32 @@ async function processServerRecording(audioBlob) {
     const fd = new FormData();
     fd.append("file", audioBlob, `recording.${ext}`);
 
+    setStatus("识别中...", "speaking");
     const res = await fetch(`${BACKEND}/api/speech/transcribe`, { method: "POST", body: fd });
-    if (!res.ok) throw new Error("语音识别失败");
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || "语音识别失败，请重试");
+    }
     const { text } = await res.json();
     if (!text || !text.trim()) {
-      setStatus("(未检测到语音)", "");
-      if (continuousMode && isActive) startSTT();
+      setStatus("(未检测到语音，请重试)", "");
+      recordLabel.textContent = "按住说话";
       return;
     }
     processText(text.trim());
   } catch (err) {
-    setStatus("STT错误: " + err.message, "");
-    if (continuousMode && isActive) setTimeout(() => startSTT(), 1000);
+    setStatus("错误: " + err.message, "");
+    recordLabel.textContent = "按住说话";
   }
 }
 
 // ===================================================================
-//  UNIFIED STT ENTRY POINT
+//  PUSH-TO-TALK STT
 // ===================================================================
 
 function startSTT() {
   if (!isActive) return;
 
-  // First time: detect browser STT capability
   if (useBrowserSTT === false && !recognition) {
     useBrowserSTT = initBrowserSTT();
   }
@@ -368,10 +335,10 @@ function startSTT() {
     useBrowserSTT = false;
   }
 
-  // Fall back to server STT
   initServerAudio().then(() => startServerListening()).catch((err) => {
-    console.error("Audio init failed:", err);
-    addSystemMsg("无法访问麦克风，请在系统设置中允许后重试。");
+    addSystemMsg(err.message || "无法访问麦克风，请在系统设置中允许后重试。");
+    setStatus("", "");
+    recordLabel.textContent = "按住说话";
   });
 }
 
@@ -384,41 +351,50 @@ function stopSTT() {
 }
 
 // ===================================================================
-//  COMMON: send text → chat API → TTS → loop
+//  COMMON: send text → chat API → TTS (reply + feedback)
 // ===================================================================
 
 async function processText(text) {
   try {
     addMessage("user", text, null, null);
+    recordLabel.textContent = "考官回复中";
+    setStatus("● 考官思考中...", "speaking");
 
     const res = await fetch(`${BACKEND}/api/chat/message`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ session_id: sessionId, mode: currentMode, level: currentLevel, text }),
     });
-    if (!res.ok) throw new Error("对话请求失败");
+    if (!res.ok) throw new Error("对话请求失败，请重试");
 
     const data = await res.json();
     addMessage("examiner", data.reply_en, data.reply_cn, data.feedback);
 
-    setStatus("● 考官说话中...", "speaking");
-    btnRecord.classList.remove("recording");
-    recordLabel.textContent = "考官回复中";
-
+    // TTS: speak examiner's English reply
     await playTTS(data.reply_en);
 
-    if (continuousMode && isActive) {
-      recordLabel.textContent = "聆听中...";
-      setStatus("● 正在聆听...", "listening");
-      startSTT();
-    } else {
-      recordLabel.textContent = "按住说话";
-      setStatus("", "");
+    // TTS: also speak the feedback/correction
+    if (data.feedback && data.feedback.trim()) {
+      const feedbackSpoken = data.feedback
+        .replace(/\[.*?\]/g, "")
+        .replace(/[-*#]/g, "")
+        .replace(/你说「/g, "你说 ")
+        .replace(/」应该是「/g, " 应该是 ")
+        .replace(/」/g, "")
+        .replace(/\n+/g, ". ")
+        .trim();
+      if (feedbackSpoken) {
+        await new Promise(r => setTimeout(r, 400));
+        await playTTS(feedbackSpoken);
+      }
     }
+
+    recordLabel.textContent = "按住说话";
+    setStatus("", "");
   } catch (err) {
     setStatus("错误: " + err.message, "");
+    recordLabel.textContent = "按住说话";
     addSystemMsg(`错误: ${err.message}`);
-    if (continuousMode && isActive) setTimeout(() => startSTT(), 1000);
   }
 }
 
@@ -427,6 +403,11 @@ btnStart.addEventListener("click", async () => {
   try {
     btnStart.disabled = true;
     btnStart.textContent = "启动中...";
+
+    // First connection: detect browser STT
+    if (!recognition) {
+      initBrowserSTT();
+    }
 
     sessionId = genSessionId();
     const res = await fetch(`${BACKEND}/api/chat/start`, {
@@ -443,10 +424,18 @@ btnStart.addEventListener("click", async () => {
     btnEnd.classList.remove("hidden");
     recordingControls.classList.remove("hidden");
     isActive = true;
+    recordLabel.textContent = "按住说话";
     setStatus("会话已开始", "");
 
+    // TTS: speak opening
     await playTTS(data.reply_en);
-    if (continuousMode && isActive) startSTT();
+    if (data.feedback && data.feedback.trim()) {
+      const fb = data.feedback.replace(/\[.*?\]/g, "").replace(/[-*#]/g, "").replace(/\n+/g, ". ").trim();
+      if (fb) {
+        await new Promise(r => setTimeout(r, 400));
+        await playTTS(fb);
+      }
+    }
   } catch (err) {
     addSystemMsg(`错误: ${err.message}。后端是否已启动？`);
     btnStart.disabled = false;
@@ -481,6 +470,7 @@ async function endSession() {
   recordingControls.classList.add("hidden");
   btnRecord.classList.remove("recording");
   setStatus("", "");
+  recordLabel.textContent = "按住说话";
 }
 
 function releaseServerAudio() {
@@ -495,35 +485,38 @@ function stopAudio() {
   if (audioElement) { audioElement.pause(); URL.revokeObjectURL(audioElement.src); audioElement = null; }
 }
 
-// ── Push-to-talk (for non-continuous mode) ────────────────────────
+// ── Push-to-talk handlers ────────────────────────────────────────
 btnRecord.addEventListener("mousedown", async (e) => {
   e.preventDefault();
-  if (continuousMode || isRecording || !isActive) return;
+  if (isRecording || !isActive) return;
   startSTT();
 });
 
 btnRecord.addEventListener("mouseup", (e) => {
   e.preventDefault();
-  if (continuousMode || !isRecording) return;
+  if (!isRecording) return;
   stopSTT();
 });
 
 btnRecord.addEventListener("mouseleave", (e) => {
-  if (continuousMode || !isRecording) return;
+  if (!isRecording) return;
   stopSTT();
 });
 
 btnRecord.addEventListener("touchstart", async (e) => {
   e.preventDefault();
-  if (continuousMode || isRecording || !isActive) return;
+  if (isRecording || !isActive) return;
   startSTT();
 });
 
 btnRecord.addEventListener("touchend", (e) => {
   e.preventDefault();
-  if (continuousMode || !isRecording) return;
+  if (!isRecording) return;
   stopSTT();
 });
+
+// Prevent context menu on long-press record button
+btnRecord.addEventListener("contextmenu", (e) => e.preventDefault());
 
 // ── TTS ──────────────────────────────────────────────────────────
 async function playTTS(text) {
@@ -539,6 +532,7 @@ async function playTTS(text) {
     await audioElement.play();
     return new Promise((resolve) => {
       audioElement.onended = () => { URL.revokeObjectURL(url); audioElement = null; resolve(); };
+      audioElement.onerror = () => { URL.revokeObjectURL(url); audioElement = null; resolve(); };
     });
   } catch (err) {
     console.error("TTS error:", err);

@@ -8,7 +8,7 @@ router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 class StartRequest(BaseModel):
     session_id: str
-    mode: str  # free_talk, part1, part2, part3
+    mode: str  # part1, part2, part3
     level: int = Field(default=2, ge=1, le=4)  # 1-4 difficulty
 
 
@@ -32,8 +32,8 @@ def get_examiner():
 
 @router.post("/start", response_model=ChatResponse)
 async def start_session(req: StartRequest):
-    if req.mode not in ("part1", "part2", "part3", "free_talk"):
-        raise HTTPException(400, "Invalid mode. Use: free_talk, part1, part2, part3")
+    if req.mode not in ("part1", "part2", "part3"):
+        raise HTTPException(400, "Invalid mode. Use: part1, part2, part3")
     examiner = get_examiner()
     result = examiner.start_session(req.session_id, req.mode, req.level)
     return ChatResponse(**result)

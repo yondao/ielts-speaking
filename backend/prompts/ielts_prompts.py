@@ -93,11 +93,6 @@ LEVEL_CONFIGS = {
 
 # ── Mode prompts (mode-specific instructions, short) ──────────────────
 MODE_PROMPTS = {
-    "free_talk": (
-        "MODE: Free conversation. Chat naturally about any topic. "
-        "If the student doesn't pick a topic, suggest one: hobbies, food, travel, movies, daily life. "
-        "Keep it relaxed and fun. No time limit."
-    ),
     "part1": (
         "MODE: IELTS Part 1 (4-5 min). Ask 8-10 simple personal questions about 2-3 familiar topics "
         "(home, work/study, hobbies, food, weather, family). One question at a time. "
@@ -119,7 +114,7 @@ MODE_PROMPTS = {
 def get_system_prompt(mode: str, level: int) -> str:
     """Build a combined system prompt from level config + mode config."""
     level_cfg = LEVEL_CONFIGS.get(level, LEVEL_CONFIGS[2])
-    mode_prompt = MODE_PROMPTS.get(mode, MODE_PROMPTS["free_talk"])
+    mode_prompt = MODE_PROMPTS.get(mode, MODE_PROMPTS["part1"])
 
     return (
         level_cfg["english_only"] + "\n\n" + mode_prompt + "\n\n"
